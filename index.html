@@ -12,7 +12,12 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="./assets/styles.css">
 </head>
-<body>
+<body class="auth-loading">
+  <div id="authLoadingScreen" class="auth-loading-screen" role="status" aria-live="polite">
+    <img src="./assets/logo.png" alt="">
+    <span>Restoring your BuddyChaty session…</span>
+    <span id="authStartupNotice" class="auth-startup-notice" hidden></span>
+  </div>
   <main class="page-frame">
     <section class="app-shell" aria-label="BuddyChaty workspace">
       <header class="app-header">
@@ -59,6 +64,20 @@
           </div>
         </div>
       </header>
+
+      <div id="authErrorBanner" class="auth-error-banner" role="alert" hidden>
+        <div>
+          <strong id="authErrorTitle">Google sign-in needs attention</strong>
+          <p id="authErrorGuidance"></p>
+          <details>
+            <summary>Authentication details</summary>
+            <code id="authErrorDetails"></code>
+          </details>
+        </div>
+        <button type="button" id="authRedirectFallback" hidden>Continue with redirect</button>
+        <button type="button" id="authPopupFallback" hidden>Try popup instead</button>
+        <button type="button" id="dismissAuthError" aria-label="Dismiss sign-in error">×</button>
+      </div>
 
       <nav class="mobile-tabs" aria-label="Workspace views">
         <button type="button" class="mobile-tab active" data-mobile-tab="chat">Chat</button>

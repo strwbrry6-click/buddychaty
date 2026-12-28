@@ -1,4 +1,11 @@
-import { onAuthUserChanged, signOutUser, updateCurrentUserProfile } from "./auth.js";
+import {
+  getAuthHostWarning,
+  onAuthUserChanged,
+  signInWithGooglePopup,
+  signInWithGoogleRedirect,
+  signOutUser,
+  updateCurrentUserProfile
+} from "./auth.js";
 import { doc, getDoc } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { db } from "./firebase-config.js";
 import {
@@ -50,6 +57,57 @@ function showToast(message) {
   toast.textContent = message;
   region.append(toast);
   window.setTimeout(() => toast.remove(), 3000);
+}
+
+function renderAuthError(detail = {}) {
+  const banner = document.getElementById("authErrorBanner");
+  if (!banner) {
+    showToast(`${detail.code || "auth/unknown"}: ${detail.message || "Authentication failed"}`);
+    return;
+  }
+
+  const code = detail.code || "auth/unknown";
+  document.getElementById("authErrorTitle").textContent = `Google sign-in: ${code}`;
+  document.getElementById("authErrorGuidance").textContent =
+    `${detail.guidance || "Check your network and Firebase Auth configuration."} ${detail.message || ""}`.trim();
+  document.getElementById("authErrorDetails").textContent = [
+    `code: ${code}`,
+    `message: ${detail.message || "No error message provided."}`,
+    detail.customData ? `customData: ${JSON.stringify(detail.customData)}` : "",
+    detail.operation ? `operation: ${detail.operation}` : ""
+  ].filter(Boolean).join("\n");
+  const redirectButton = document.getElementById("authRedirectFallback");
+  if (redirectButton) {
+    redirectButton.hidden = ![
+      "auth/popup-blocked",
+      "auth/cancelled-popup-request",
+      "auth/popup-closed-by-user"
+    ].includes(code);
+  }
+  const popupButton = document.getElementById("authPopupFallback");
+  if (popupButton) {
+    popupButton.hidden = !String(detail.operation || "").includes("redirect") ||
+      code === "auth/unauthorized-domain" || code === "auth/web-storage-unsupported";
+  }
+  banner.hidden = false;
+}
+
+function getSavedRoom() {
+  try {
+    return localStorage.getItem("buddychaty_room");
+  } catch (error) {
+    console.warn("[BuddyChaty] Could not read the saved room preference", error);
+    return null;
+  }
+}
+
+function saveRoom(roomId) {
+  try {
+    localStorage.setItem("buddychaty_room", roomId);
+  } catch (error) {
+    console.warn("[BuddyChaty] Could not save the room preference", error);
+    showToast("Room joined, but this browser did not allow saving the room preference.");
+  }
 }
 
 function formatTime(timestamp) {
@@ -145,14 +203,14 @@ async function enterRoom(roomId) {
 
   activeRoomId = target;
   document.getElementById("roomLabel").textContent = `Room: ${target}`;
-  localStorage.setItem("buddychaty_room", target);
+  saveRoom(target);
   subscribeToMessages(target, renderMessages);
   subscribeToFileTree(target);
 }
 
 async function ensureDefaultRoom() {
   const roomFromUrl = new URLSearchParams(location.search).get("room");
-  const target = roomFromUrl || localStorage.getItem("buddychaty_room") || DEFAULT_ROOM;
+  const target = roomFromUrl || getSavedRoom() || DEFAULT_ROOM;
   try {
     await enterRoom(target);
   } catch (error) {
@@ -466,7 +524,7 @@ function wireUi() {
   });
 
   window.addEventListener("buddychaty:auth-error", (event) => {
-    showToast(event.detail?.message || "Authentication error");
+    renderAuthError(event.detail);
   });
   window.addEventListener("buddychaty:room-error", (event) => {
     showToast(event.detail?.message || "Room error");
@@ -480,6 +538,31 @@ function wireUi() {
   window.addEventListener("buddychaty:upload-error", (event) => {
     showToast(event.detail?.message || "Upload error");
   });
+
+  document.getElementById("authRedirectFallback")?.addEventListener("click", () => {
+    signInWithGoogleRedirect().catch((error) => showToast(error.message || "Redirect sign-in failed."));
+  });
+  document.getElementById("authPopupFallback")?.addEventListener("click", () => {
+    signInWithGooglePopup().catch((error) => showToast(error.message || "Popup sign-in failed."));
+  });
+  document.getElementById("dismissAuthError")?.addEventListener("click", () => {
+    document.getElementById("authErrorBanner").hidden = true;
+  });
+
+  const hostWarning = getAuthHostWarning();
+  if (hostWarning) {
+    const startupNotice = document.getElementById("authStartupNotice");
+    if (startupNotice) {
+      startupNotice.textContent = hostWarning;
+      startupNotice.hidden = false;
+    }
+    renderAuthError({
+      code: "auth/unauthorized-domain",
+      message: hostWarning,
+      guidance: "Open the production domain or authorize this preview hostname in Firebase Auth.",
+      operation: "host-check"
+    });
+  }
 }
 
 onRoomPresenceChanged(renderPresence);
@@ -504,7 +587,7 @@ window.addEventListener("buddychaty:file-selection", (event) => {
   if (mobileFileCount) mobileFileCount.textContent = String(visibleCount);
 });
 
-onAuthUserChanged(async (user) => {
+async function handleAuthStateChange(user) {
   window.buddyChatyUser = user;
   if (user) {
     try {
@@ -545,8 +628,10 @@ onAuthUserChanged(async (user) => {
       if (window.buddyChatyProfile?.theme) {
         document.documentElement.dataset.theme = window.buddyChatyProfile.theme;
       }
-    } catch {
+    } catch (error) {
+      console.error("[BuddyChaty] Signed-in profile could not be synchronized", error);
       window.buddyChatyProfile = null;
+      showToast(`Signed in, but profile details could not be loaded${error?.code ? ` (${error.code})` : ""}.`);
     }
     await ensureDefaultRoom();
   } else {
@@ -558,7 +643,13 @@ onAuthUserChanged(async (user) => {
     unsubscribeFileTree();
     await leaveRoom().catch(() => {});
   }
-});
+}
 
+onAuthUserChanged((user) => {
+  handleAuthStateChange(user).catch((error) => {
+    console.error("[BuddyChaty] Could not initialize the signed-in workspace", error);
+    showToast(`Signed in, but the workspace could not be initialized${error?.code ? ` (${error.code})` : ""}.`);
+  });
+});
 
 wireUi();
