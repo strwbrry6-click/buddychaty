@@ -36,7 +36,10 @@ import {
 } from "./upload-queue.js";
 
 const DEFAULT_ROOM = "BC-4821";
+const PROFILE_SYNC_TIMEOUT_MS = 4000;
 let activeRoomId = null;
+let requestedRoomId = DEFAULT_ROOM;
+let roomJoinInProgress = false;
 let uploadStarterPending = false;
 
 function escapeHtml(value) {
@@ -92,6 +95,148 @@ function saveRoom(roomId) {
   } catch (error) {
     console.warn("[BuddyChaty] Could not save the room preference", error);
     showToast("Room joined, but this browser did not allow saving the room preference.");
+  }
+}
+
+function withTimeout(promise, timeoutMs, operation) {
+  let timeoutId;
+  const timeout = new Promise((resolve, reject) => {
+    timeoutId = window.setTimeout(() => {
+      reject(Object.assign(new Error(`${operation} timed out.`), { code: "app/timeout" }));
+    }, timeoutMs);
+  });
+  return Promise.race([promise, timeout]).finally(() => window.clearTimeout(timeoutId));
+}
+
+function profileCacheKey(uid) {
+  return `buddychaty_profile_${uid}`;
+}
+
+function readCachedProfile(uid) {
+  try {
+    const stored = localStorage.getItem(profileCacheKey(uid));
+    if (!stored) return null;
+    const parsed = JSON.parse(stored);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch (error) {
+    console.warn("[BuddyChaty] Could not read the local profile cache", error);
+    return null;
+  }
+}
+
+function writeCachedProfile(uid, profile) {
+  try {
+    localStorage.setItem(profileCacheKey(uid), JSON.stringify(profile));
+    return true;
+  } catch (error) {
+    console.warn("[BuddyChaty] Could not save the local profile cache", error);
+    return false;
+  }
+}
+
+function applyProfileToUi(user, profile) {
+  const displayName = profile?.displayName || user.displayName || user.email || "User";
+  const photoURL = profile?.photoURL || user.photoURL || "";
+  const initials = displayName
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase() || "U";
+
+  window.buddyChatyProfile = profile || null;
+  window.buddyChatyUser = { ...user, displayName };
+  document.getElementById("profileName").textContent = displayName;
+  document.getElementById("profileEmail").textContent = user.email || "Signed in";
+  document.documentElement.dataset.theme = profile?.theme === "dark" ? "dark" : "light";
+
+  [
+    [document.getElementById("userAvatar"), document.getElementById("profileInitials")],
+    [document.getElementById("menuAvatar"), document.getElementById("menuInitials")]
+  ].forEach(([avatar, fallback]) => {
+    if (!avatar || !fallback) return;
+    fallback.textContent = initials;
+    if (!photoURL) {
+      avatar.hidden = true;
+      fallback.hidden = false;
+      return;
+    }
+    avatar.onerror = () => {
+      avatar.hidden = true;
+      fallback.hidden = false;
+    };
+    avatar.src = photoURL;
+    avatar.hidden = false;
+    fallback.hidden = true;
+  });
+}
+
+function setRoomPill(label, title) {
+  const pill = document.getElementById("roomPill");
+  const roomLabel = document.getElementById("roomLabel");
+  if (roomLabel) roomLabel.textContent = label;
+  if (pill) {
+    pill.title = title;
+    pill.setAttribute("aria-label", title);
+  }
+}
+
+function syncProfileInBackground(user, profile, photoFile = null, silentSuccess = false) {
+  const syncPromise = updateCurrentUserProfile({
+    displayName: profile.displayName,
+    username: profile.username || "",
+    theme: profile.theme || "light",
+    photoFile
+  }).then((result) => {
+    if (window.buddyChatyUser?.uid === user.uid) {
+      applyProfileToUi(user, profile);
+    }
+    if (result.syncWarning) {
+      throw Object.assign(new Error(result.syncWarning), { code: "profile/sync-partial" });
+    }
+
+    const syncedProfile = { ...profile, syncPending: false };
+    writeCachedProfile(user.uid, syncedProfile);
+    if (window.buddyChatyUser?.uid === user.uid) {
+      applyProfileToUi(user, syncedProfile);
+    }
+    return result;
+  });
+
+  void withTimeout(syncPromise, PROFILE_SYNC_TIMEOUT_MS, "Profile cloud sync")
+    .then((result) => {
+      if (!silentSuccess) {
+        showToast(result.photoUploadWarning || "Profile saved and synced.");
+      }
+    })
+    .catch((error) => {
+      console.error("[BuddyChaty] Profile saved locally; cloud sync is pending", error);
+      showToast("Profile saved on this device. Cloud sync is pending; reconnect to sync.");
+    });
+}
+
+async function syncProfileFromFirestore(user) {
+  try {
+    const snapshot = await withTimeout(
+      getDoc(doc(db, "users", user.uid)),
+      PROFILE_SYNC_TIMEOUT_MS,
+      "Profile lookup"
+    );
+    if (!snapshot.exists()) return;
+
+    const cloudProfile = snapshot.data();
+    const cachedProfile = readCachedProfile(user.uid);
+    const profile = cachedProfile?.syncPending
+      ? { ...cloudProfile, ...cachedProfile }
+      : { ...cachedProfile, ...cloudProfile, syncPending: false };
+    writeCachedProfile(user.uid, profile);
+    if (window.buddyChatyUser?.uid === user.uid) {
+      applyProfileToUi(user, profile);
+    }
+  } catch (error) {
+    console.error("[BuddyChaty] Signed-in profile could not be synchronized", error);
+    showToast("Profile is using the local account details while offline.");
   }
 }
 
@@ -172,34 +317,62 @@ function renderPresence(users) {
 }
 
 async function enterRoom(roomId) {
-  if (activeRoomId === roomId) {
-    return;
-  }
-  let target = roomId;
-  try {
-    await joinRoom(target);
-  } catch (error) {
-    if (String(error.message).includes("does not exist")) {
-      target = await createRoom(target);
-    } else {
-      throw error;
-    }
+  const target = String(roomId || DEFAULT_ROOM).trim().toUpperCase();
+  requestedRoomId = target;
+  if (activeRoomId === target) return activeRoomId;
+  if (roomJoinInProgress) {
+    throw new Error(`Already connecting to room ${requestedRoomId}.`);
   }
 
-  activeRoomId = target;
-  document.getElementById("roomLabel").textContent = `Room: ${target}`;
-  saveRoom(target);
-  subscribeToMessages(target, renderMessages);
-  subscribeToFileTree(target);
+  roomJoinInProgress = true;
+  setRoomPill(
+    activeRoomId ? `Room: ${activeRoomId}` : `Joining ${target}…`,
+    activeRoomId
+      ? `Connected to ${activeRoomId}; switching to ${target}`
+      : `Connecting to room ${target}`
+  );
+  try {
+    let joinedRoom;
+    try {
+      joinedRoom = await joinRoom(target);
+    } catch (error) {
+      if (String(error.message).includes("does not exist")) {
+        joinedRoom = await createRoom(target);
+      } else {
+        throw error;
+      }
+    }
+
+    activeRoomId = joinedRoom || target;
+    setRoomPill(
+      `Room: ${activeRoomId}`,
+      "Click to copy room ID; right-click or double-click to switch rooms"
+    );
+    saveRoom(activeRoomId);
+    subscribeToMessages(activeRoomId, renderMessages);
+    subscribeToFileTree(activeRoomId);
+    return activeRoomId;
+  } catch (error) {
+    setRoomPill(
+      activeRoomId ? `Room: ${activeRoomId}` : `Reconnect: ${target}`,
+      activeRoomId
+        ? `Connected to room ${activeRoomId}; click to copy`
+        : `Room ${target} is not connected. Click to reconnect.`
+    );
+    throw error;
+  } finally {
+    roomJoinInProgress = false;
+  }
 }
 
 async function ensureDefaultRoom() {
   const roomFromUrl = new URLSearchParams(location.search).get("room");
-  const target = roomFromUrl || getSavedRoom() || DEFAULT_ROOM;
+  requestedRoomId = String(roomFromUrl || getSavedRoom() || DEFAULT_ROOM).trim().toUpperCase();
   try {
-    await enterRoom(target);
+    await enterRoom(requestedRoomId);
   } catch (error) {
-    showToast(error.message || "Unable to join room");
+    console.error(`[BuddyChaty] Could not join room ${requestedRoomId}`, error);
+    showToast(`Couldn't connect to ${requestedRoomId}. Check your connection, then tap the room badge to reconnect.`);
   }
 }
 
@@ -374,30 +547,29 @@ function wireUi() {
     event.preventDefault();
     const photoFile = document.getElementById("profilePhotoInput").files?.[0] || null;
     const saveButton = document.getElementById("saveProfileButton");
+    const user = window.buddyChatyUser;
     if (saveButton) {
       saveButton.disabled = true;
       saveButton.textContent = "Saving...";
     }
     try {
-      const result = await updateCurrentUserProfile({
-        displayName: document.getElementById("profileFullName").value,
-        username: document.getElementById("profileUsername").value,
-        theme: document.getElementById("profileTheme").value,
-        photoFile
-      });
-      window.buddyChatyProfile = {
+      if (!user) throw new Error("Sign in before editing your profile.");
+      const localProfile = {
         ...(window.buddyChatyProfile || {}),
-        displayName: document.getElementById("profileFullName").value,
-        username: document.getElementById("profileUsername").value,
+        displayName: document.getElementById("profileFullName").value.trim(),
+        username: document.getElementById("profileUsername").value.trim(),
         theme: document.getElementById("profileTheme").value,
         role: "Workspace Member"
       };
+      localProfile.photoURL = user.photoURL || localProfile.photoURL || null;
+      localProfile.syncPending = true;
+      const locallySaved = writeCachedProfile(user.uid, localProfile);
+      applyProfileToUi(user, localProfile);
       closeProfileModal();
-      document.documentElement.dataset.theme =
-        document.getElementById("profileTheme").value;
-      document.getElementById("profileName").textContent =
-        document.getElementById("profileFullName").value;
-      showToast(result?.photoUploadWarning || "Profile updated successfully");
+      showToast(locallySaved
+        ? "Profile saved on this device. Syncing to Firebase…"
+        : "Profile updated for this session. Syncing to Firebase…");
+      syncProfileInBackground(user, localProfile, photoFile);
     } catch (error) {
       showToast(error.message || "Unable to update profile");
     } finally {
@@ -422,7 +594,24 @@ function wireUi() {
   });
 
   document.getElementById("roomPill")?.addEventListener("click", async () => {
-    if (!activeRoomId) return;
+    if (!activeRoomId) {
+      if (!window.buddyChatyUser) {
+        showToast("Sign in before joining or reconnecting to a room.");
+        return;
+      }
+      if (roomJoinInProgress) {
+        showToast(`Connecting to ${requestedRoomId}…`);
+        return;
+      }
+      try {
+        await enterRoom(requestedRoomId || DEFAULT_ROOM);
+        showToast(`Connected to ${activeRoomId}`);
+      } catch (error) {
+        console.error(`[BuddyChaty] Could not reconnect to room ${requestedRoomId}`, error);
+        showToast(`Couldn't reconnect to ${requestedRoomId}. Check your connection and try again.`);
+      }
+      return;
+    }
     try {
       await navigator.clipboard.writeText(activeRoomId);
       showToast(`Copied ${activeRoomId}`);
@@ -447,7 +636,9 @@ function wireUi() {
     event.preventEventDefault?.();
     event.preventDefault();
     if (!activeRoomId) {
-      showToast("Join a room before sending messages.");
+      showToast(roomJoinInProgress
+        ? `Still connecting to ${requestedRoomId}. Wait for the room badge to confirm the connection.`
+        : `Not connected to ${requestedRoomId}. Tap the room badge to reconnect before sending.`);
       return;
     }
     const input = document.getElementById("messageInput");
@@ -569,48 +760,12 @@ window.addEventListener("buddychaty:file-selection", (event) => {
 async function handleAuthStateChange(user) {
   window.buddyChatyUser = user;
   if (user) {
-    try {
-      const profileSnapshot = await getDoc(doc(db, "users", user.uid));
-      window.buddyChatyProfile = profileSnapshot.exists() ? profileSnapshot.data() : null;
-      if (window.buddyChatyProfile?.displayName) {
-        document.getElementById("profileName").textContent = window.buddyChatyProfile.displayName;
-        window.buddyChatyUser = {
-          ...user,
-          uid: user.uid,
-          displayName: window.buddyChatyProfile.displayName
-        };
-      }
-      const syncedPhotoURL =
-        window.buddyChatyProfile?.photoURL
-        || user.photoURL
-        || "";
-      const headerAvatar = document.getElementById("userAvatar");
-      const menuAvatar = document.getElementById("menuAvatar");
-      const headerInitials = document.getElementById("profileInitials");
-      const menuInitials = document.getElementById("menuInitials");
-      [headerAvatar, menuAvatar].forEach((avatar) => {
-        if (!avatar) return;
-        if (syncedPhotoURL) {
-          avatar.src = syncedPhotoURL;
-          avatar.hidden = false;
-        } else {
-          avatar.hidden = true;
-        }
-      });
-      if (!syncedPhotoURL) {
-        if (headerInitials) headerInitials.hidden = false;
-        if (menuInitials) menuInitials.hidden = false;
-      } else {
-        if (headerInitials) headerInitials.hidden = true;
-        if (menuInitials) menuInitials.hidden = true;
-      }
-      if (window.buddyChatyProfile?.theme) {
-        document.documentElement.dataset.theme = window.buddyChatyProfile.theme;
-      }
-    } catch (error) {
-      console.error("[BuddyChaty] Signed-in profile could not be synchronized", error);
-      window.buddyChatyProfile = null;
-      showToast(`Signed in, but profile details could not be loaded${error?.code ? ` (${error.code})` : ""}.`);
+    const cachedProfile = readCachedProfile(user.uid);
+    applyProfileToUi(user, cachedProfile);
+    if (cachedProfile?.syncPending) {
+      syncProfileInBackground(user, cachedProfile, null, true);
+    } else {
+      syncProfileFromFirestore(user);
     }
     await ensureDefaultRoom();
   } else {
@@ -618,6 +773,8 @@ async function handleAuthStateChange(user) {
     const googleSignIn = document.getElementById("googleSignIn");
     if (googleSignIn) googleSignIn.hidden = false;
     activeRoomId = null;
+    requestedRoomId = String(getSavedRoom() || DEFAULT_ROOM).trim().toUpperCase();
+    setRoomPill("Sign in to join", "Sign in before joining a room");
     unsubscribeChat();
     unsubscribeFileTree();
     await leaveRoom().catch(() => {});

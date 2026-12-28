@@ -352,23 +352,33 @@ export async function updateCurrentUserProfile({ displayName, username, theme = 
     }
   }
 
-  await updateProfile(user, {
-    displayName: displayName.trim(),
-    ...(photoURL ? { photoURL } : {})
-  });
-
-  await setDoc(
-    doc(db, "users", user.uid),
-    {
+  const writes = await Promise.allSettled([
+    updateProfile(user, {
       displayName: displayName.trim(),
-      username: username.trim(),
-      email: user.email || null,
-      role: "Workspace Member",
-      theme,
-      photoURL: photoURL || null
-    },
-    { merge: true }
-  );
+      ...(photoURL ? { photoURL } : {})
+    }),
+    setDoc(
+      doc(db, "users", user.uid),
+      {
+        displayName: displayName.trim(),
+        username: username.trim(),
+        email: user.email || null,
+        role: "Workspace Member",
+        theme,
+        photoURL: photoURL || null
+      },
+      { merge: true }
+    )
+  ]);
+  const failures = writes
+    .filter((result) => result.status === "rejected")
+    .map((result) => result.reason);
+  const syncWarning = failures
+    .map((error) => `${error?.code || "sync/error"}: ${error?.message || String(error)}`)
+    .join("; ");
+  failures.forEach((error) => {
+    console.error("[BuddyChaty Auth] Profile cloud write failed", error);
+  });
 
   renderAuthenticatedUser(user);
 
@@ -377,7 +387,7 @@ export async function updateCurrentUserProfile({ displayName, username, theme = 
       detail: user
     })
   );
-  return { user, photoUploadWarning };
+  return { user, photoUploadWarning, syncWarning };
 }
 
 onAuthStateChanged(auth, (user) => {
