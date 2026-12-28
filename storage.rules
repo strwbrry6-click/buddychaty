@@ -1,0 +1,21 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isRoomMember(roomId) {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/rooms/$(roomId)/members/$(request.auth.uid));
+    }
+
+    match /rooms/{roomId}/files/{fileId}/{allPaths=**} {
+      allow read: if isRoomMember(roomId);
+      allow create, update: if isRoomMember(roomId)
+        && request.resource.size < 5 * 1024 * 1024 * 1024;
+      allow delete: if isRoomMember(roomId);
+    }
+  }
+}

@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#EEF2FF">
+  <title>BuddyChaty</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="icon" type="image/png" href="./assets/logo.png">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="./assets/styles.css">
+</head>
+<body>
+  <main class="page-frame">
+    <section class="app-shell" aria-label="BuddyChaty workspace">
+      <header class="app-header">
+        <div class="brand">
+          <img src="./assets/logo.png" alt="" class="brand-logo">
+          <span class="brand-name">BuddyChaty</span>
+        </div>
+
+        <button type="button" id="roomPill" class="room-pill" aria-label="Copy room ID; right-click or double-click to switch room" title="Click to copy; double-click or right-click to switch">
+          <span id="roomLabel">Room: BC-4821</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        </button>
+
+        <div class="header-right">
+          <div id="presenceAvatars" class="presence-avatars" aria-label="Online users"></div>
+          <button type="button" id="googleSignIn" class="google-sign-in" data-auth="sign-in">
+            <span class="google-g" aria-hidden="true">G</span>
+          </button>
+          <div id="userBadge" class="user-badge" data-auth="badge">
+            <button type="button" id="profileTrigger" class="profile-trigger" aria-haspopup="menu" aria-expanded="false">
+              <img id="userAvatar" data-auth="avatar" alt="Google profile" class="user-avatar" hidden>
+              <span id="profileInitials" class="profile-initials" aria-hidden="true">U</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <div id="profileMenu" class="profile-menu" role="menu" hidden>
+              <div class="profile-summary">
+                <div class="profile-summary-avatar">
+                  <img id="menuAvatar" alt="">
+                  <span id="menuInitials" aria-hidden="true">U</span>
+                </div>
+                <div>
+                  <strong id="profileName">User</strong>
+                  <span id="profileEmail">Signed in</span>
+                  <small>Workspace Member</small>
+                </div>
+              </div>
+              <button type="button" id="editProfileButton" role="menuitem"><span aria-hidden="true">✎</span> Edit Profile</button>
+              <button type="button" id="settingsButton" role="menuitem"><span aria-hidden="true">⚙</span> Settings</button>
+              <button type="button" role="menuitem"><span aria-hidden="true">◐</span> Appearance / Dark Mode</button>
+              <button type="button" role="menuitem"><span aria-hidden="true">?</span> Help &amp; Support</button>
+              <button type="button" role="menuitem"><span aria-hidden="true">i</span> About BuddyChaty</button>
+              <button type="button" id="signOut" data-auth="sign-out" role="menuitem" class="profile-logout">Log Out</button>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <nav class="mobile-tabs" aria-label="Workspace views">
+        <button type="button" class="mobile-tab active" data-mobile-tab="chat">Chat</button>
+        <button type="button" class="mobile-tab" data-mobile-tab="files">Files (<span id="mobileFileCount">0</span>)</button>
+      </nav>
+
+      <div class="workspace">
+        <section id="chatPane" class="chat-pane" aria-labelledby="chatTitle">
+          <div class="pane-heading chat-heading">
+            <h1 id="chatTitle">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 3V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 9h8M8 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              Live Chat
+            </h1>
+            <span id="onlineStatus" class="online-status"><span></span><b id="onlineCount">0</b> online</span>
+          </div>
+
+          <div id="messageList" class="message-list" aria-live="polite"></div>
+
+          <div id="dropzone" class="dropzone" data-upload="dropzone">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12.5v-2a4 4 0 0 1 8 0v2m-2-3 2-2 2 2M7 12l-2 2m12-2 2 2M7 17h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Drag &amp; drop files or folders here — no zip needed</span>
+          </div>
+
+          <form id="messageForm" class="composer">
+            <button type="button" class="attach-button" aria-label="Attach files">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 12.5 5-5a3 3 0 0 1 4.2 4.2l-7.1 7.1a5 5 0 0 1-7.1-7.1l7.8-7.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+            <input id="messageInput" name="message" autocomplete="off" placeholder="Type a message..." aria-label="Message">
+            <button type="submit" class="send-button" aria-label="Send message">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 3-8.5 18-2-8-7.5-3L21 3Zm-10.5 10L21 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </form>
+        </section>
+
+        <section id="filesPane" class="files-pane" aria-labelledby="filesTitle">
+          <div class="pane-heading files-heading">
+            <h2 id="filesTitle">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" fill="currentColor"/></svg>
+              Shared Folder Explorer
+            </h2>
+            <button type="button" class="more-button" aria-label="More options">•••</button>
+          </div>
+
+          <div id="filesContent" class="files-content">
+          <div class="file-toolbar">
+            <label class="search-box">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <input id="fileSearch" type="search" placeholder="Search files..." aria-label="Search files">
+            </label>
+            <div class="filter-row" aria-label="File filters">
+              <button type="button" class="filter-button active" data-file-filter="all">All</button>
+              <button type="button" class="filter-button" data-file-filter="images">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="8" cy="10" r="1.5" fill="currentColor"/><path d="m5 17 4-4 3 3 3-4 4 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+                Images
+              </button>
+              <button type="button" class="filter-button" data-file-filter="videos">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="currentColor"/><path d="m10 8 6 4-6 4V8Z" fill="white"/></svg>
+                Videos
+              </button>
+              <button type="button" class="filter-button" data-file-filter="folders">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                Folders
+              </button>
+            </div>
+          </div>
+
+          <div id="fileDropzone" class="file-dropzone" data-upload="dropzone">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span>Drag &amp; Drop Files or Folders Here</span>
+          </div>
+
+          <div class="mobile-file-pickers" aria-label="File upload options">
+            <label for="fileInput" class="mobile-picker-button">Files</label>
+            <label for="folderInput" class="mobile-picker-button">Folder</label>
+          </div>
+
+          <div id="uploadQueue" class="upload-queue" aria-live="polite"></div>
+          <div id="fileTree" class="file-tree" aria-label="Shared files"></div>
+          </div>
+
+          <div class="desktop-download-bar">
+            <span id="desktopSelectionSummary">0 items selected</span>
+            <button type="button" id="desktopDownload" class="download-selected" disabled>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              Download Selected
+            </button>
+          </div>
+          <div class="mobile-action-bar" id="mobileFilesBar">
+            <button type="button" id="mobileDownload" class="mobile-download" disabled>
+              <span>Download (<span id="mobileDownloadCount">0</span>)</span>
+            </button>
+          </div>
+        </section>
+      </div>
+    </section>
+  </main>
+
+  <input id="fileInput" type="file" data-upload="files" multiple hidden>
+  <input id="folderInput" type="file" data-upload="folder" webkitdirectory directory multiple hidden>
+
+
+  <div id="editProfileModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="editProfileTitle" hidden>
+    <div class="profile-modal">
+      <div class="modal-heading">
+        <h2 id="editProfileTitle">Edit Profile</h2>
+        <button type="button" id="closeProfileModal" class="modal-close" aria-label="Close">×</button>
+      </div>
+      <form id="editProfileForm">
+        <div class="profile-photo-editor">
+          <div class="profile-photo-preview">
+            <img id="profilePhotoPreview" alt="Profile preview" hidden>
+            <span id="profilePhotoInitials">U</span>
+          </div>
+          <label for="profilePhotoInput" class="photo-upload-button">Change Photo</label>
+          <input id="profilePhotoInput" type="file" accept="image/*" hidden>
+        </div>
+        <label>Full name<input id="profileFullName" type="text" maxlength="80" autocomplete="name" required></label>
+        <label>Email<input id="profileEmailInput" type="email" autocomplete="email" readonly></label>
+        <label>Username<input id="profileUsername" type="text" maxlength="40" autocomplete="username"></label>
+        <label>Account role<input id="profileRole" type="text" value="Workspace Member" readonly></label>
+        <label id="themePreferenceRow">Appearance
+          <select id="profileTheme">
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <p id="passwordProviderNote" class="password-provider-note">Google accounts manage password security through Google.</p>
+        <div class="modal-actions">
+          <button type="button" id="cancelProfileEdit" class="secondary-button">Cancel</button>
+          <button type="submit" class="primary-button">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toastRegion" class="toast-region" aria-live="polite"></div>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
