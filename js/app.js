@@ -1,8 +1,6 @@
 import {
   getAuthHostWarning,
   onAuthUserChanged,
-  signInWithGooglePopup,
-  signInWithGoogleRedirect,
   signOutUser,
   updateCurrentUserProfile
 } from "./auth.js";
@@ -76,19 +74,6 @@ function renderAuthError(detail = {}) {
     detail.customData ? `customData: ${JSON.stringify(detail.customData)}` : "",
     detail.operation ? `operation: ${detail.operation}` : ""
   ].filter(Boolean).join("\n");
-  const redirectButton = document.getElementById("authRedirectFallback");
-  if (redirectButton) {
-    redirectButton.hidden = ![
-      "auth/popup-blocked",
-      "auth/cancelled-popup-request",
-      "auth/popup-closed-by-user"
-    ].includes(code);
-  }
-  const popupButton = document.getElementById("authPopupFallback");
-  if (popupButton) {
-    popupButton.hidden = !String(detail.operation || "").includes("redirect") ||
-      code === "auth/unauthorized-domain" || code === "auth/web-storage-unsupported";
-  }
   banner.hidden = false;
 }
 
@@ -539,12 +524,6 @@ function wireUi() {
     showToast(event.detail?.message || "Upload error");
   });
 
-  document.getElementById("authRedirectFallback")?.addEventListener("click", () => {
-    signInWithGoogleRedirect().catch((error) => showToast(error.message || "Redirect sign-in failed."));
-  });
-  document.getElementById("authPopupFallback")?.addEventListener("click", () => {
-    signInWithGooglePopup().catch((error) => showToast(error.message || "Popup sign-in failed."));
-  });
   document.getElementById("dismissAuthError")?.addEventListener("click", () => {
     document.getElementById("authErrorBanner").hidden = true;
   });

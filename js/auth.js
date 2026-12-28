@@ -2,7 +2,6 @@ import {
   getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   updateProfile
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
@@ -19,12 +18,11 @@ import {
 
 const authListeners = new Set();
 let signInInProgress = false;
-let authStateObserved = false;
-let redirectResolutionComplete = false;
 let hasPublishedInitialState = false;
 let latestAuthUser = null;
-let redirectResultUser = null;
 let resolveAuthReady;
+let persistenceReady = false;
+let persistenceError = null;
 
 export const authReady = new Promise((resolve) => {
   resolveAuthReady = resolve;
@@ -51,7 +49,7 @@ function getErrorDetails(error) {
     "auth/web-storage-unsupported": "Enable browser storage and cookies, then retry in a top-level browser tab.",
     "auth/cookies-blocked": "Allow cookies and site storage for Google sign-in.",
     "auth/network-request-failed": "Check the network connection and retry sign-in.",
-    "auth/popup-blocked": "The browser blocked the sign-in popup. Use Continue with redirect.",
+    "auth/popup-blocked": "The browser blocked the sign-in popup. Allow popups for this site and try again.",
     "auth/cancelled-popup-request": "A sign-in popup was cancelled. Retry once from this tab.",
     "auth/account-exists-with-different-credential": "This email already uses another sign-in method. Sign in with the existing method."
   };
@@ -69,6 +67,13 @@ function reportAuthError(error, operation) {
     customData: detail.customData,
     operation
   });
+  if (document.body.classList.contains("auth-loading")) {
+    const startupNotice = document.getElementById("authStartupNotice");
+    if (startupNotice) {
+      startupNotice.textContent = `${detail.code}: ${detail.message}`;
+      startupNotice.hidden = false;
+    }
+  }
   window.dispatchEvent(new CustomEvent("buddychaty:auth-error", { detail }));
 }
 
@@ -80,11 +85,18 @@ function setSignInBusy(busy) {
   }
 }
 
-function isMobileDevice() {
-  return /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(
-    navigator.userAgent
-  );
-}
+setSignInBusy(true);
+const persistenceInitialization = authPersistenceReady.then(
+  () => {
+    persistenceReady = true;
+    setSignInBusy(false);
+  },
+  (error) => {
+    persistenceError = error;
+    reportAuthError(error, "auth-persistence");
+    setSignInBusy(false);
+  }
+);
 
 function getAuthTargets() {
   return {
@@ -209,6 +221,7 @@ function renderSignedOutUser() {
 }
 
 function publishAuthState(user) {
+  const isInitialState = !hasPublishedInitialState;
   latestAuthUser = user;
   hasPublishedInitialState = true;
 
@@ -232,13 +245,7 @@ function publishAuthState(user) {
       detail: user
     })
   );
-  resolveAuthReady(user);
-}
-
-function publishInitialAuthStateIfReady() {
-  if (!hasPublishedInitialState && authStateObserved && redirectResolutionComplete) {
-    publishAuthState(latestAuthUser || redirectResultUser);
-  }
+  if (isInitialState) resolveAuthReady(user);
 }
 
 export async function getCurrentUserProfile() {
@@ -271,47 +278,44 @@ export function onAuthUserChanged(callback) {
   return () => authListeners.delete(callback);
 }
 
-async function beginGoogleSignIn(useRedirect) {
-  if (signInInProgress) return null;
+function startPopupSignIn() {
+  if (signInInProgress) return Promise.resolve(null);
   const hostWarning = getAuthHostWarning();
   if (hostWarning) {
     const error = Object.assign(new Error(hostWarning), { code: "auth/unauthorized-domain" });
     reportAuthError(error, "sign-in");
-    throw error;
+    return Promise.reject(error);
+  }
+
+  if (!persistenceReady) {
+    const error = persistenceError
+      || Object.assign(new Error("Firebase sign-in persistence is still initializing. Try again shortly."), {
+        code: "auth/persistence-not-ready"
+      });
+    if (!persistenceError) reportAuthError(error, "popup-sign-in");
+    return Promise.reject(error);
   }
 
   signInInProgress = true;
   setSignInBusy(true);
   try {
-    await authPersistenceReady;
     googleProvider.setCustomParameters({ prompt: "select_account" });
-    if (useRedirect) {
-      await signInWithRedirect(auth, googleProvider);
-      return null;
-    }
-
-    const result = await signInWithPopup(auth, googleProvider);
-    signInInProgress = false;
-    setSignInBusy(false);
-    return result.user;
+    return signInWithPopup(auth, googleProvider)
+      .then((result) => result.user)
+      .catch((error) => {
+        reportAuthError(error, "popup-sign-in");
+        throw error;
+      })
+      .finally(() => {
+        signInInProgress = false;
+        setSignInBusy(false);
+      });
   } catch (error) {
     signInInProgress = false;
     setSignInBusy(false);
-    reportAuthError(error, useRedirect ? "redirect-sign-in" : "popup-sign-in");
-    throw error;
+    reportAuthError(error, "popup-sign-in");
+    return Promise.reject(error);
   }
-}
-
-export function signInWithGoogle() {
-  return beginGoogleSignIn(isMobileDevice());
-}
-
-export function signInWithGoogleRedirect() {
-  return beginGoogleSignIn(true);
-}
-
-export function signInWithGooglePopup() {
-  return beginGoogleSignIn(false);
 }
 
 export async function signOutUser() {
@@ -378,43 +382,23 @@ export async function updateCurrentUserProfile({ displayName, username, theme = 
 
 onAuthStateChanged(auth, (user) => {
   latestAuthUser = user;
-  authStateObserved = true;
-  if (hasPublishedInitialState) {
-    publishAuthState(user);
-  } else if (user) {
-    publishAuthState(user);
-  } else {
-    publishInitialAuthStateIfReady();
-  }
+  publishAuthState(user);
 }, (error) => {
   reportAuthError(error, "auth-state-observer");
-  authStateObserved = true;
-  latestAuthUser = null;
-  if (!hasPublishedInitialState) publishAuthState(null);
 });
 
-let redirectResultPromise;
-redirectResultPromise = (async () => {
+const redirectResultPromise = (async () => {
+  await persistenceInitialization;
   try {
-    await authPersistenceReady;
-  } catch (error) {
-    reportAuthError(error, "auth-persistence");
-  }
-
-  try {
-    const result = await getRedirectResult(auth);
-    redirectResultUser = result?.user || null;
+    await getRedirectResult(auth);
   } catch (error) {
     reportAuthError(error, "redirect-result");
-  } finally {
-    redirectResolutionComplete = true;
-    publishInitialAuthStateIfReady();
   }
 })();
 
 const targets = getAuthTargets();
 targets.signInButton?.addEventListener("click", () => {
-  signInWithGoogle().catch((error) => {
+  startPopupSignIn().catch((error) => {
     console.error("[BuddyChaty Auth] Sign-in action failed", error);
   });
 });
