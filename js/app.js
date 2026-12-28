@@ -247,7 +247,7 @@ function wireUi() {
     if (profileMenu) profileMenu.hidden = !opening;
     profileTrigger.setAttribute("aria-expanded", String(Boolean(opening)));
   });
-  document.addEventListener("click", (event) => {
+  document.addEventListener("pointerdown", (event) => {
     if (!event.target.closest(".user-badge")) {
       if (profileMenu) profileMenu.hidden = true;
       profileTrigger?.setAttribute("aria-expanded", "false");
@@ -297,6 +297,20 @@ function wireUi() {
   };
   document.getElementById("editProfileButton")?.addEventListener("click", openProfileModal);
   document.getElementById("settingsButton")?.addEventListener("click", openProfileModal);
+  document.getElementById("appearanceButton")?.addEventListener("click", openProfileModal);
+  document.getElementById("helpButton")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (profileMenu) profileMenu.hidden = true;
+    showToast("Help & Support: support is available in the BuddyChaty workspace.");
+  });
+  document.getElementById("aboutButton")?.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (profileMenu) profileMenu.hidden = true;
+    showToast("BuddyChaty — private real-time chat and file sharing.");
+  });
+  profileMenu?.addEventListener("pointerdown", (event) => {
+    event.stopPropagation();
+  });
   const closeProfileModal = () => {
     editProfileModal.hidden = true;
   };
@@ -316,8 +330,13 @@ function wireUi() {
   document.getElementById("editProfileForm")?.addEventListener("submit", async (event) => {
     event.preventDefault();
     const photoFile = document.getElementById("profilePhotoInput").files?.[0] || null;
+    const saveButton = document.getElementById("saveProfileButton");
+    if (saveButton) {
+      saveButton.disabled = true;
+      saveButton.textContent = "Saving...";
+    }
     try {
-      await updateCurrentUserProfile({
+      const result = await updateCurrentUserProfile({
         displayName: document.getElementById("profileFullName").value,
         username: document.getElementById("profileUsername").value,
         theme: document.getElementById("profileTheme").value,
@@ -335,9 +354,14 @@ function wireUi() {
         document.getElementById("profileTheme").value;
       document.getElementById("profileName").textContent =
         document.getElementById("profileFullName").value;
-      showToast("Profile updated successfully");
+      showToast(result?.photoUploadWarning || "Profile updated successfully");
     } catch (error) {
       showToast(error.message || "Unable to update profile");
+    } finally {
+      if (saveButton) {
+        saveButton.disabled = false;
+        saveButton.textContent = "Save Changes";
+      }
     }
   });
   document.getElementById("signOut")?.addEventListener("click", async () => {
@@ -488,6 +512,35 @@ onAuthUserChanged(async (user) => {
       window.buddyChatyProfile = profileSnapshot.exists() ? profileSnapshot.data() : null;
       if (window.buddyChatyProfile?.displayName) {
         document.getElementById("profileName").textContent = window.buddyChatyProfile.displayName;
+        window.buddyChatyUser = {
+          ...user,
+          uid: user.uid,
+          displayName: window.buddyChatyProfile.displayName
+        };
+      }
+      const syncedPhotoURL =
+        window.buddyChatyProfile?.photoURL
+        || user.photoURL
+        || "";
+      const headerAvatar = document.getElementById("userAvatar");
+      const menuAvatar = document.getElementById("menuAvatar");
+      const headerInitials = document.getElementById("profileInitials");
+      const menuInitials = document.getElementById("menuInitials");
+      [headerAvatar, menuAvatar].forEach((avatar) => {
+        if (!avatar) return;
+        if (syncedPhotoURL) {
+          avatar.src = syncedPhotoURL;
+          avatar.hidden = false;
+        } else {
+          avatar.hidden = true;
+        }
+      });
+      if (!syncedPhotoURL) {
+        if (headerInitials) headerInitials.hidden = false;
+        if (menuInitials) menuInitials.hidden = false;
+      } else {
+        if (headerInitials) headerInitials.hidden = true;
+        if (menuInitials) menuInitials.hidden = true;
       }
       if (window.buddyChatyProfile?.theme) {
         document.documentElement.dataset.theme = window.buddyChatyProfile.theme;

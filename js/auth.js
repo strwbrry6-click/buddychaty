@@ -161,10 +161,6 @@ export function onAuthUserChanged(callback) {
   }
 
   authListeners.add(callback);
-  if (auth.currentUser) {
-    callback(auth.currentUser);
-  }
-
   return () => authListeners.delete(callback);
 }
 
@@ -207,10 +203,18 @@ export async function updateCurrentUserProfile({ displayName, username, theme = 
   }
 
   let photoURL = user.photoURL;
+  let photoUploadWarning = "";
   if (photoFile) {
-    const photoRef = ref(storage, `users/${user.uid}/profile-photo`);
-    await uploadBytes(photoRef, photoFile, { contentType: photoFile.type });
-    photoURL = await getDownloadURL(photoRef);
+    try {
+      const photoRef = ref(storage, `users/${user.uid}/profile-photo`);
+      await uploadBytes(photoRef, photoFile, { contentType: photoFile.type });
+      photoURL = await getDownloadURL(photoRef);
+    } catch (error) {
+      photoUploadWarning =
+        error?.code === "storage/unknown"
+          ? "Profile saved, but photo upload is unavailable."
+          : "Profile saved, but photo upload could not be completed.";
+    }
   }
 
   await updateProfile(user, {
@@ -238,7 +242,7 @@ export async function updateCurrentUserProfile({ displayName, username, theme = 
       detail: user
     })
   );
-  return user;
+  return { user, photoUploadWarning };
 }
 
 async function handleRedirectResult() {
