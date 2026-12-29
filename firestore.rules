@@ -11,6 +11,42 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/rooms/$(roomId)/members/$(request.auth.uid));
     }
 
+    function isDirectChatMember(chatData) {
+      return signedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email in chatData.memberEmails;
+    }
+
+    match /users/{userId} {
+      allow read, create, update: if signedIn()
+        && request.auth.uid == userId;
+      allow delete: if false;
+    }
+
+    match /directChats/{chatId} {
+      allow get, list: if isDirectChatMember(resource.data);
+      allow create: if signedIn()
+        && request.auth.token.email != null
+        && request.auth.token.email in request.resource.data.memberEmails
+        && request.resource.data.memberEmails is list
+        && request.resource.data.memberEmails.size() == 2;
+      allow update: if isDirectChatMember(resource.data)
+        && request.resource.data.memberEmails == resource.data.memberEmails;
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function parentChat() {
+          return get(/databases/$(database)/documents/directChats/$(chatId)).data;
+        }
+
+        allow read: if isDirectChatMember(parentChat());
+        allow create: if isDirectChatMember(parentChat())
+          && request.resource.data.senderUid == request.auth.uid;
+        allow update, delete: if isDirectChatMember(parentChat())
+          && resource.data.senderUid == request.auth.uid;
+      }
+    }
+
     match /rooms/{roomId} {
       allow read: if signedIn();
       allow create: if signedIn()

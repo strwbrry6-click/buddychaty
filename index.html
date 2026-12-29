@@ -12,7 +12,7 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="stylesheet" href="./assets/styles.css">
 </head>
-<body class="auth-loading">
+<body class="auth-loading mobile-chat-list-active">
   <div id="authLoadingScreen" class="auth-loading-screen" role="status" aria-live="polite">
     <img src="./assets/logo.png" alt="">
     <span>Restoring your BuddyChaty session…</span>
@@ -26,9 +26,13 @@
           <span class="brand-name">BuddyChaty</span>
         </div>
 
-        <button type="button" id="roomPill" class="room-pill" aria-label="Copy room ID; right-click or double-click to switch room" title="Click to copy; double-click or right-click to switch">
+        <button type="button" id="roomPill" class="room-pill" hidden aria-label="Copy room ID" title="Click to copy room ID">
           <span id="roomLabel">Room: BC-4821</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+        </button>
+
+        <button type="button" id="openJoinRoom" class="join-room-button">
+          <span aria-hidden="true">+</span> Join Room
         </button>
 
         <div class="header-right">
@@ -56,7 +60,7 @@
               </div>
               <button type="button" id="editProfileButton" role="menuitem"><span aria-hidden="true">✎</span> Edit Profile</button>
               <button type="button" id="settingsButton" role="menuitem"><span aria-hidden="true">⚙</span> Settings</button>
-              <button type="button" id="appearanceButton" role="menuitem"><span aria-hidden="true">◐</span> Appearance / Dark Mode</button>
+              <button type="button" id="appearanceButton" role="menuitem"><span aria-hidden="true">◐</span> Appearance / Dark Mode <span id="appearanceState" class="appearance-state">Light</span></button>
               <button type="button" id="helpButton" role="menuitem"><span aria-hidden="true">?</span> Help &amp; Support</button>
               <button type="button" id="aboutButton" role="menuitem"><span aria-hidden="true">i</span> About BuddyChaty</button>
               <button type="button" id="signOut" data-auth="sign-out" role="menuitem" class="profile-logout">Log Out</button>
@@ -78,32 +82,76 @@
       </div>
 
       <nav class="mobile-tabs" aria-label="Workspace views">
-        <button type="button" class="mobile-tab active" data-mobile-tab="chat">Chat</button>
+        <button type="button" class="mobile-tab active" data-mobile-tab="chat">Chats</button>
         <button type="button" class="mobile-tab" data-mobile-tab="files">Files (<span id="mobileFileCount">0</span>)</button>
       </nav>
 
       <div class="workspace">
+        <aside id="chatSidebar" class="chat-sidebar" aria-label="Chats navigation">
+          <nav class="sidebar-navigation" aria-label="Main navigation">
+            <button type="button" class="sidebar-nav-button active" data-sidebar-nav="chats">
+              <span aria-hidden="true">▣</span> Chats
+            </button>
+            <button type="button" class="sidebar-nav-button" data-sidebar-nav="files">
+              <span aria-hidden="true">▱</span> Files
+            </button>
+          </nav>
+          <div class="recent-chats-heading">
+            <h2>Recent Chats</h2>
+            <button type="button" id="newChatButton" class="new-chat-icon" aria-label="New direct chat">+</button>
+          </div>
+          <label class="chat-search-box">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="m16 16 4 4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+            <input id="chatSearch" type="search" placeholder="Search chats..." aria-label="Search chats">
+          </label>
+          <div id="recentChatsList" class="recent-chats-list" aria-label="Recent conversations"></div>
+          <button type="button" id="newChatButtonWide" class="new-chat-button"><span aria-hidden="true">+</span> New Chat</button>
+        </aside>
+
         <section id="chatPane" class="chat-pane" aria-labelledby="chatTitle">
           <div class="pane-heading chat-heading">
+            <button type="button" id="backToChats" class="back-to-chats" aria-label="Back to chats">‹</button>
+            <span id="conversationAvatar" class="conversation-avatar" aria-hidden="true">BC</span>
+            <div class="conversation-heading">
             <h1 id="chatTitle">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 3V7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v8Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 9h8M8 13h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-              Live Chat
+              Select a chat
             </h1>
-            <span id="onlineStatus" class="online-status"><span></span><b id="onlineCount">0</b> online</span>
+            <span id="onlineStatus" class="online-status" hidden><span></span><b id="onlineCount">0</b> online</span>
+            </div>
+            <div class="conversation-actions">
+              <button type="button" id="searchConversation" class="conversation-action" aria-label="Search conversation">⌕</button>
+              <button type="button" id="conversationOptions" class="conversation-action" aria-label="Conversation options">•••</button>
+            </div>
           </div>
 
-          <div id="messageList" class="message-list" aria-live="polite"></div>
+          <div id="messageList" class="message-list" aria-live="polite">
+            <div class="empty-conversation"><strong>Your chats, together.</strong><span>Choose a recent chat or start a new direct conversation.</span></div>
+          </div>
 
           <div id="dropzone" class="dropzone" data-upload="dropzone">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12.5v-2a4 4 0 0 1 8 0v2m-2-3 2-2 2 2M7 12l-2 2m12-2 2 2M7 17h10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             <span>Drag &amp; drop files or folders here — no zip needed</span>
           </div>
+          <footer class="sync-footer">
+            <span id="syncStatus" class="sync-status"><span></span> Online · Synced</span>
+            <button type="button" id="reconnectButton" hidden>Reconnect</button>
+          </footer>
 
           <form id="messageForm" class="composer">
             <button type="button" class="attach-button" aria-label="Attach files">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 12.5 5-5a3 3 0 0 1 4.2 4.2l-7.1 7.1a5 5 0 0 1-7.1-7.1l7.8-7.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
+            <button type="button" id="emojiButton" class="emoji-button" aria-label="Insert emoji" aria-expanded="false">☺</button>
             <input id="messageInput" name="message" autocomplete="off" placeholder="Type a message..." aria-label="Message">
+            <div id="emojiPicker" class="emoji-picker" aria-label="Emoji picker" hidden>
+              <button type="button" data-emoji="😊">😊</button>
+              <button type="button" data-emoji="😂">😂</button>
+              <button type="button" data-emoji="😍">😍</button>
+              <button type="button" data-emoji="👍">👍</button>
+              <button type="button" data-emoji="🎉">🎉</button>
+              <button type="button" data-emoji="🙏">🙏</button>
+            </div>
             <button type="submit" class="send-button" aria-label="Send message">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m21 3-8.5 18-2-8-7.5-3L21 3Zm-10.5 10L21 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>
@@ -209,6 +257,42 @@
         </div>
       </form>
     </div>
+  </div>
+
+  <div id="joinRoomModal" class="modal-backdrop app-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="joinRoomTitle" hidden>
+    <form id="joinRoomForm" class="action-modal">
+      <div class="action-modal-heading">
+        <span class="action-modal-icon" aria-hidden="true">♧</span>
+        <div><h2 id="joinRoomTitle">Join Room</h2><p>Enter a room code to join the group chat.</p></div>
+        <button type="button" class="modal-close" data-close-modal="joinRoomModal" aria-label="Close">×</button>
+      </div>
+      <label class="modal-field">Room code
+        <input id="joinRoomCode" type="text" placeholder="e.g. BC-4821" autocomplete="off" maxlength="7" aria-describedby="joinRoomError">
+      </label>
+      <p id="joinRoomError" class="modal-validation" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="secondary-button" data-close-modal="joinRoomModal">Cancel</button>
+        <button type="submit" id="joinRoomSubmit" class="primary-button">Join Room</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="newChatModal" class="modal-backdrop app-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="newChatTitle" hidden>
+    <form id="newChatForm" class="action-modal">
+      <div class="action-modal-heading">
+        <span class="action-modal-icon" aria-hidden="true">✉</span>
+        <div><h2 id="newChatTitle">New Chat</h2><p>Start a private conversation using their account email.</p></div>
+        <button type="button" class="modal-close" data-close-modal="newChatModal" aria-label="Close">×</button>
+      </div>
+      <label class="modal-field">Email address
+        <input id="newChatEmail" type="email" placeholder="name@example.com" autocomplete="email" required>
+      </label>
+      <p id="newChatError" class="modal-validation" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="secondary-button" data-close-modal="newChatModal">Cancel</button>
+        <button type="submit" id="newChatSubmit" class="primary-button">Start Chat</button>
+      </div>
+    </form>
   </div>
 
   <div id="toastRegion" class="toast-region" aria-live="polite"></div>
